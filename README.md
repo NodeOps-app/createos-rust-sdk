@@ -498,6 +498,7 @@ match client.who_am_i().await {
 
 Runnable examples live under [`examples/`](examples/):
 
+- [Clone a private Git repository](examples/private_git_repository/README.md)
 - [Hello world](examples/hello_world/README.md)
 - [HTTP execution server](examples/execution_server/README.md)
 - [Command streaming](examples/command_streaming/README.md)
