@@ -23,7 +23,6 @@ export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null LC_ALL=C
 mkdir -p "$(dirname "$2")"
 git -c credential.helper= -c http.followRedirects=false clone --depth=1 -- "$1" "$2"
 unset GIT_ACCESS_TOKEN
-git -C "$2" rev-parse HEAD
 "#;
 
 fn repository_url(value: &str) -> Result<String, &'static str> {
@@ -35,15 +34,19 @@ fn repository_url(value: &str) -> Result<String, &'static str> {
         .collect();
     if parsed.host_str() != Some("github.com")
         || path.len() != 2
+        || path[0].starts_with('.')
         || path.iter().any(|part| {
-            part.is_empty()
-                || !part.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            matches!(*part, "" | "." | "..")
                 || !part
                     .chars()
                     .all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c))
         })
     {
         return Err("invalid repository URL");
+    }
+    let name = path[1].strip_suffix(".git").unwrap_or(path[1]);
+    if matches!(name, "" | "." | "..") {
+        return Err("invalid repository name");
     }
     // This is a case-sensitive GitHub URL suffix, not a local file extension.
     #[allow(clippy::case_sensitive_file_extension_comparisons)]
@@ -74,6 +77,9 @@ async fn main() -> Result<(), &'static str> {
         return Err("GIT_ACCESS_TOKEN must be a single-line token");
     }
     let client = Client::from_env().map_err(|_| "CreateOS configuration failed")?;
+    if client.base_url().scheme() != "https" {
+        return Err("this example requires an HTTPS CreateOS API URL");
+    }
     let sandbox = client
         .create_sandbox(CreateSandboxRequest {
             shape: "s-1vcpu-1gb".into(),
@@ -87,12 +93,12 @@ async fn main() -> Result<(), &'static str> {
         let setup = sandbox.run_command(RunCommandRequest {
             command: "sh".into(), arguments: vec!["-c".into(), "command -v git >/dev/null || (apt-get update -qq && apt-get install -y --no-install-recommends git ca-certificates -qq)".into()], ..Default::default()
         }, options()).await.map_err(|_| "Git prerequisite setup failed")?;
-        if setup.result.exit_code != 0 { return Err("Git prerequisite setup failed"); }
+        if setup.result.exit_code != 0 || !setup.result.error_message.is_empty() { return Err("Git prerequisite setup failed"); }
         let cloned = sandbox.run_command(RunCommandRequest {
             command: "sh".into(), arguments: vec!["-c".into(), CLONE_SCRIPT.into(), "private-git-clone".into(), repo, "/workspace/repo".into()],
             standard_input: Some(format!("{token}\n")), ..Default::default()
         }, options()).await.map_err(|_| "private clone failed; check credentials and repository access")?;
-        if cloned.result.exit_code != 0 { return Err("private clone failed; check credentials and repository access"); }
+        if cloned.result.exit_code != 0 || !cloned.result.error_message.is_empty() { return Err("private clone failed; check credentials and repository access"); }
         println!("Private repository cloned into /workspace/repo");
         // Run build or analysis commands here without passing the token.
         Ok(())
@@ -103,4 +109,33 @@ async fn main() -> Result<(), &'static str> {
         .map_err(|_| "sandbox cleanup failed");
     outcome?;
     cleanup
+}
+
+#[cfg(test)]
+mod tests {
+    use super::repository_url;
+
+    #[test]
+    fn accepts_dot_prefixed_repositories() {
+        assert_eq!(
+            repository_url("https://github.com/team/.github-private"),
+            Ok("https://github.com/team/.github-private.git".to_string())
+        );
+    }
+
+    #[test]
+    fn rejects_unsafe_repository_paths() {
+        for value in [
+            "https://github.com/team/..",
+            "https://github.com/team/..git",
+            "https://github.com/team/...git",
+            "https://github.com/team/.git",
+            "https://user:password@github.com/team/repo",
+            "https://github.com.evil.test/team/repo",
+            "https://github.com/team/repo?token=value",
+            "https://github.com/team/repo\n",
+        ] {
+            assert!(repository_url(value).is_err(), "accepted {value}");
+        }
+    }
 }
