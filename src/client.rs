@@ -213,6 +213,16 @@ impl Client {
         request: CreateSandboxRequest,
         options: &RequestOptions,
     ) -> Result<Instance> {
+        if request.source.is_some() && request.snapshot_id.is_some() {
+            return Err(Error::InvalidArgument(
+                "Source cannot be combined with snapshot_id".into(),
+            ));
+        }
+        let source = request
+            .source
+            .as_ref()
+            .map(|s| crate::git_source::prepare_source(s, self.base_url()))
+            .transpose()?;
         let created: CreateSandboxResponse = self
             .transport
             .send(Method::POST, "/v1/sandboxes", &[], &request, options)
@@ -237,7 +247,12 @@ impl Client {
             egress_rules: created.egress_rules,
             ..Sandbox::default()
         };
-        Ok(Instance::new(self.transport.clone(), sandbox))
+        let mut instance = Instance::new(self.transport.clone(), sandbox);
+        if let Some(source) = source {
+            crate::git_source::initialize(&instance, source, options).await?;
+            instance.workdir = Some("/workspace/repo".into());
+        }
+        Ok(instance)
     }
 
     /// Gets a sandbox by ID.

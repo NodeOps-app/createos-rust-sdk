@@ -143,6 +143,16 @@ fn fail_data_message(value: &Value) -> Option<String> {
 /// Errors returned by this SDK.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    /// Source initialization failed after creation; raw credentialed output is withheld.
+    #[error(
+        "Source initialization failed for sandbox {sandbox_id}; cleanup failed: {cleanup_failed}. Check image prerequisites, CA certificates, and source access."
+    )]
+    SourceInitialization {
+        /// Allocated sandbox identifier; destroy manually if cleanup failed.
+        sandbox_id: String,
+        /// Whether the independent destruction attempt failed.
+        cleanup_failed: bool,
+    },
     /// Client configuration is invalid.
     #[error("invalid configuration: {0}")]
     Configuration(String),

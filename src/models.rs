@@ -128,6 +128,8 @@ pub struct ListSandboxesOptions {
 /// Buffered or streaming command overrides.
 #[derive(Clone, Debug, Default)]
 pub struct ExecOptions {
+    /// SDK-only absolute working directory, overriding the handle default.
+    pub cwd: Option<String>,
     /// Request transport overrides.
     pub request: RequestOptions,
     /// Replaces request stdin when present.
@@ -251,8 +253,65 @@ model!(/// Overlay network reference.
     NetworkEntry { id: String });
 model!(/// Persistent disk attachment.
     DiskAttachment { disk_id: String, mount_path: String, #[serde(default, skip_serializing_if = "Option::is_none")] sub_path: Option<String> });
+/// SDK-side Git clone configuration. Requires Git and CA certificates in the rootfs.
+#[derive(Clone, Default, PartialEq)]
+pub struct GitSource {
+    /// Source kind; empty or `git` selects Git.
+    pub kind: String,
+    /// HTTPS clone URL without credentials, query, or fragment.
+    pub url: String,
+    /// HTTP username, defaulting to `x-access-token`.
+    pub username: Option<String>,
+    /// Token or password passed only through command stdin.
+    pub password: Option<String>,
+    /// Positive 32-bit shallow history depth; defaults to 1.
+    pub depth: Option<u32>,
+    /// Optional branch, tag, or full commit to fetch and check out detached.
+    pub revision: Option<String>,
+}
+
+impl fmt::Debug for GitSource {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("GitSource { credentials: [REDACTED] }")
+    }
+}
+
+/// Archive downloaded and extracted by the SDK into `/workspace/repo`.
+#[derive(Clone, Default, PartialEq)]
+pub struct ArchiveSource {
+    /// HTTPS archive URL; signed query parameters are supported.
+    pub url: String,
+    /// Number of leading path components to remove, from zero through 32.
+    pub strip_components: u32,
+}
+impl fmt::Debug for ArchiveSource {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ArchiveSource { url: [REDACTED] }")
+    }
+}
+/// SDK-only source initialization performed before returning a sandbox handle.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SandboxSource {
+    /// Clone a Git repository.
+    Git(GitSource),
+    /// Download and extract an archive.
+    Archive(ArchiveSource),
+}
+impl From<GitSource> for SandboxSource {
+    fn from(source: GitSource) -> Self {
+        Self::Git(source)
+    }
+}
+impl From<ArchiveSource> for SandboxSource {
+    fn from(source: ArchiveSource) -> Self {
+        Self::Archive(source)
+    }
+}
+
 model!(/// Sandbox creation body.
 CreateSandboxRequest {
+    /// SDK-only initialization, never serialized in the create API body.
+    #[serde(skip)] source: Option<SandboxSource>,
     #[serde(default, skip_serializing_if = "String::is_empty")] shape: String,
     #[serde(default, skip_serializing_if = "Option::is_none")] snapshot_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")] rootfs: Option<String>,

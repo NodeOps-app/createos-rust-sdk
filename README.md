@@ -494,10 +494,39 @@ match client.who_am_i().await {
 # }
 ```
 
+## Create from a Git repository
+
+Pass a Git source to the create request. The SDK clones into `/workspace/repo`
+before returning the handle, excludes source settings from the create API body,
+and attempts sandbox destruction if cloning fails. Both API and clone URLs must
+use HTTPS. The root filesystem must include Git and CA certificates (`devbox:1`
+does). Credentials are supplied only through clone-command stdin; raw clone
+errors are withheld.
+
+```rust
+let sandbox = client.create_sandbox(CreateSandboxRequest {
+    shape: "s-1vcpu-1gb".into(), rootfs: Some("devbox:1".into()),
+    source: Some(GitSource {
+        url: "https://github.com/your-org/private-repo.git".into(),
+        username: Some("x-access-token".into()),
+        password: Some(std::env::var("GIT_ACCESS_TOKEN").unwrap_or_default()), depth: Some(1),
+        ..Default::default()
+    }.into()),
+    ..Default::default()
+}).await?;
+// The repository is ready at /workspace/repo.
+sandbox.destroy().await?;
+```
+
+Requires the upcoming `0.3.0` SDK release; until it is published, use the source
+checkout. See the [runnable example](examples/private_git_repository/README.md) for setup, credential handling, and
+cleanup. Omit credentials for public HTTPS repositories.
+
 ## Examples
 
 Runnable examples live under [`examples/`](examples/):
 
+- [Clone a private Git repository](examples/private_git_repository/README.md)
 - [Hello world](examples/hello_world/README.md)
 - [HTTP execution server](examples/execution_server/README.md)
 - [Command streaming](examples/command_streaming/README.md)
@@ -553,3 +582,43 @@ on the [CreateOS Sandbox product page](https://createos.sh/products/sandbox).
 ## License
 
 This SDK is available under the [MIT License](LICENSE).
+
+Sandboxes created from a Git source default commands, streams, and managed
+processes to `/workspace/repo`. A per-command absolute working directory
+overrides this default for that call. The default belongs to the SDK handle,
+is preserved by delegated handles and forks, and is not restored when connecting
+to an existing sandbox by ID. File-transfer paths keep their existing behavior.
+
+## Archive sources and Git revisions (0.3.0)
+
+`CreateSandboxRequest.source` now accepts `Option<SandboxSource>`. Migrate
+`Some(git_source)` to `Some(git_source.into())`; `SandboxSource::Git` and
+`SandboxSource::Archive` are also explicit constructors. Git settings add
+`revision: Some("feature/my-branch".into())` for an advertised branch, tag, or
+full 40/64-hex commit. Revision checkouts use detached HEAD; omitted revisions
+retain the normal shallow clone. See `GIT_REVISION` in the private Git example.
+
+```rust
+let source = ArchiveSource {
+    url: std::env::var("ARCHIVE_URL")?,
+    strip_components: 1,
+};
+let sandbox = client.create_sandbox(CreateSandboxRequest {
+    shape: "s-1vcpu-1gb".into(), rootfs: Some("devbox:1".into()),
+    source: Some(source.into()), ..Default::default()
+}).await?;
+```
+
+Archives support TAR, TAR.GZ/TGZ, and ZIP, require Python 3 and CA certificates
+in the image, and extract into `/workspace/repo` before returning. `devbox:1`
+includes these prerequisites. `strip_components` defaults to zero and accepts
+0–32; wrapper directories are never stripped automatically. HTTPS signed query
+URLs are supported and sent only on stdin. Native debug output redacts the URL.
+Downloads are limited to 100 MiB, expanded content to 512 MiB and 10,000 entries.
+Traversal, absolute paths, links, and special entries are rejected. Redirects
+are limited to five HTTPS locations. Extraction stages privately then renames
+into place; an existing checkout causes failure. Commands, streams, and managed
+processes default to the checkout. Initialization errors trigger independent
+best-effort destruction; source settings never enter the REST create body.
+
+Run the [archive example](examples/archive_repository/README.md).

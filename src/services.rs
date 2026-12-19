@@ -285,7 +285,10 @@ impl ProcessesService {
         path
     }
     /// Starts a persistent process or PTY.
-    pub async fn create(&self, request: ManagedProcessCreateRequest) -> Result<ManagedProcess> {
+    pub async fn create(&self, mut request: ManagedProcessCreateRequest) -> Result<ManagedProcess> {
+        if request.working_directory.is_none() {
+            request.working_directory = self.instance.workdir().map(str::to_owned);
+        }
         self.instance
             .transport
             .send(

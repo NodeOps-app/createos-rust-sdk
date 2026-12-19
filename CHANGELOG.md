@@ -4,8 +4,16 @@ All notable changes to the CreateOS Rust SDK are recorded here.
 
 ## Unreleased
 
+- Prepare 0.3.0: add archive sources and optional Git branch/tag/commit revisions.
+  Source requests now use `SandboxSource`; wrap existing Git values with `.into()`.
+  Archive URLs stay on stdin and extraction enforces path, type, and size limits.
+
 ### Added
 
+- Default source-created handles to `/workspace/repo` for buffered commands,
+  streams, and managed processes; add SDK-side per-command directory overrides.
+- Add create-time Git sources with credential-safe cloning and cleanup on initialization
+  failure. Prepare the `0.2.0` minor release.
 - Optional sandbox expiry through `CreateSandboxRequest::timeout_minutes`, with
   `expires_at` response fields and an optional final-minute SIGTERM warning.
 - Checkpoint create, list, restore, and delete operations through
@@ -27,4 +35,4 @@ All notable changes to the CreateOS Rust SDK are recorded here.
 
 ### Changed
 
-- Set the next crate version to `0.1.2`; the default user agent follows the crate version.
+- Set the next crate version to `0.2.0`; the default user agent follows the crate version.
