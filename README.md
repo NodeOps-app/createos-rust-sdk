@@ -494,6 +494,34 @@ match client.who_am_i().await {
 # }
 ```
 
+## Create from a Git repository
+
+Pass a Git source to the create request. The SDK clones into `/workspace/repo`
+before returning the handle, excludes source settings from the create API body,
+and attempts sandbox destruction if cloning fails. Both API and clone URLs must
+use HTTPS. The root filesystem must include Git and CA certificates (`devbox:1`
+does). Credentials are supplied only through clone-command stdin; raw clone
+errors are withheld.
+
+```rust
+let sandbox = client.create_sandbox(CreateSandboxRequest {
+    shape: "s-1vcpu-1gb".into(), rootfs: Some("devbox:1".into()),
+    source: Some(GitSource {
+        url: "https://github.com/your-org/private-repo.git".into(),
+        username: Some("x-access-token".into()),
+        password: Some(std::env::var("GIT_ACCESS_TOKEN").unwrap_or_default()), depth: Some(1),
+        ..Default::default()
+    }),
+    ..Default::default()
+}).await?;
+// The repository is ready at /workspace/repo.
+sandbox.destroy().await?;
+```
+
+Requires the upcoming `0.2.0` SDK release; until it is published, use the source
+checkout. See the [runnable example](examples/private_git_repository/README.md) for setup, credential handling, and
+cleanup. Omit credentials for public HTTPS repositories.
+
 ## Examples
 
 Runnable examples live under [`examples/`](examples/):

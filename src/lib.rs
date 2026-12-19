@@ -6,6 +6,7 @@
 
 mod client;
 mod error;
+mod git_source;
 mod instance;
 mod models;
 mod services;

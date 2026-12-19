@@ -251,8 +251,31 @@ model!(/// Overlay network reference.
     NetworkEntry { id: String });
 model!(/// Persistent disk attachment.
     DiskAttachment { disk_id: String, mount_path: String, #[serde(default, skip_serializing_if = "Option::is_none")] sub_path: Option<String> });
+/// SDK-side Git clone configuration. Requires Git and CA certificates in the rootfs.
+#[derive(Clone, Default, PartialEq)]
+pub struct GitSource {
+    /// Source kind; empty or `git` selects Git.
+    pub kind: String,
+    /// HTTPS clone URL without credentials, query, or fragment.
+    pub url: String,
+    /// HTTP username, defaulting to `x-access-token`.
+    pub username: Option<String>,
+    /// Token or password passed only through command stdin.
+    pub password: Option<String>,
+    /// Positive 32-bit shallow history depth; defaults to 1.
+    pub depth: Option<u32>,
+}
+
+impl fmt::Debug for GitSource {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("GitSource { credentials: [REDACTED] }")
+    }
+}
+
 model!(/// Sandbox creation body.
 CreateSandboxRequest {
+    /// SDK-only initialization, never serialized in the create API body.
+    #[serde(skip)] source: Option<GitSource>,
     #[serde(default, skip_serializing_if = "String::is_empty")] shape: String,
     #[serde(default, skip_serializing_if = "Option::is_none")] snapshot_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")] rootfs: Option<String>,

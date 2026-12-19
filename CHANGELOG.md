@@ -6,6 +6,8 @@ All notable changes to the CreateOS Rust SDK are recorded here.
 
 ### Added
 
+- Add create-time Git sources with credential-safe cloning and cleanup on initialization
+  failure. Prepare the `0.2.0` minor release.
 - Optional sandbox expiry through `CreateSandboxRequest::timeout_minutes`, with
   `expires_at` response fields and an optional final-minute SIGTERM warning.
 - Checkpoint create, list, restore, and delete operations through
@@ -27,4 +29,4 @@ All notable changes to the CreateOS Rust SDK are recorded here.
 
 ### Changed
 
-- Set the next crate version to `0.1.2`; the default user agent follows the crate version.
+- Set the next crate version to `0.2.0`; the default user agent follows the crate version.
