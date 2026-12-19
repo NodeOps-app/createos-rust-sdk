@@ -128,6 +128,8 @@ pub struct ListSandboxesOptions {
 /// Buffered or streaming command overrides.
 #[derive(Clone, Debug, Default)]
 pub struct ExecOptions {
+    /// SDK-only absolute working directory, overriding the handle default.
+    pub cwd: Option<String>,
     /// Request transport overrides.
     pub request: RequestOptions,
     /// Replaces request stdin when present.

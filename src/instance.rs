@@ -17,6 +17,7 @@ use url::Url;
 /// Stateful handle to one sandbox.
 #[derive(Clone)]
 pub struct Instance {
+    pub(crate) workdir: Option<String>,
     pub(crate) transport: Arc<Transport>,
     data: Arc<RwLock<Sandbox>>,
 }
@@ -24,10 +25,16 @@ pub struct Instance {
 impl Instance {
     pub(crate) fn new(transport: Arc<Transport>, data: Sandbox) -> Self {
         Self {
+            workdir: None,
             transport,
             data: Arc::new(RwLock::new(data)),
         }
     }
+    /// Returns the SDK handle directory, or None for server defaults.
+    pub fn workdir(&self) -> Option<&str> {
+        self.workdir.as_deref()
+    }
+
     /// Returns the sandbox identifier.
     pub fn id(&self) -> String {
         self.data().id
@@ -83,10 +90,9 @@ impl Instance {
                 "sandbox access token must not be empty".into(),
             ));
         }
-        Ok(Self::new(
-            self.transport.with_api_key(token.to_owned()),
-            self.data(),
-        ))
+        let mut instance = Self::new(self.transport.with_api_key(token.to_owned()), self.data());
+        instance.workdir.clone_from(&self.workdir);
+        Ok(instance)
     }
 
     /// Creates a delegated token and returns its plaintext value once.
@@ -200,7 +206,9 @@ impl Instance {
                 &RequestOptions::default(),
             )
             .await?;
-        Ok(Self::new(self.transport.clone(), data))
+        let mut instance = Self::new(self.transport.clone(), data);
+        instance.workdir.clone_from(&self.workdir);
+        Ok(instance)
     }
     /// Starts sandbox destruction.
     pub async fn destroy(&self) -> Result<()> {
@@ -343,6 +351,34 @@ impl Instance {
         Ok(reply.count)
     }
 
+    fn command_in_directory(
+        &self,
+        request: &mut RunCommandRequest,
+        cwd: Option<&str>,
+    ) -> Result<()> {
+        let Some(cwd) = cwd.or(self.workdir()) else {
+            return Ok(());
+        };
+        if !cwd.starts_with('/') || cwd.contains('\0') {
+            return Err(Error::InvalidArgument(
+                "cwd must be an absolute path without NUL characters".into(),
+            ));
+        }
+        if request.command.is_empty() || request.command.starts_with('-') {
+            return Err(Error::InvalidArgument("invalid command executable".into()));
+        }
+        let mut args = vec![
+            "-c".into(),
+            r#"cd -- "$1" && shift && exec "$@""#.into(),
+            "createos-cwd".into(),
+            cwd.into(),
+            std::mem::replace(&mut request.command, "sh".into()),
+        ];
+        args.append(&mut request.arguments);
+        request.arguments = args;
+        Ok(())
+    }
+
     /// Executes a command and buffers its output.
     pub async fn run_command(
         &self,
@@ -355,6 +391,7 @@ impl Instance {
         if let Some(environment_variables) = options.environment_variables {
             request.environment_variables = environment_variables;
         }
+        self.command_in_directory(&mut request, options.cwd.as_deref())?;
         request.stream = false;
         self.transport
             .send(
@@ -403,6 +440,7 @@ impl Instance {
         if let Some(environment_variables) = options.environment_variables {
             request.environment_variables = environment_variables;
         }
+        self.command_in_directory(&mut request, options.cwd.as_deref())?;
         request.stream = true;
         let response = self
             .transport
@@ -828,5 +866,140 @@ mod access_token_tests {
                     .contains(&format!("x-api-key: {credential}"))
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod working_directory_tests {
+    use super::*;
+    use axum::{
+        Json, Router, body::to_bytes, extract::Request, response::IntoResponse, routing::any,
+    };
+    use serde_json::{Value, json};
+    use std::sync::Mutex;
+
+    #[tokio::test]
+    async fn directory_defaults_and_overrides_preserve_command_requests() {
+        let calls = Arc::new(Mutex::new(Vec::<Value>::new()));
+        let captured = calls.clone();
+        let app = Router::new().fallback(any(move |request: Request| {
+            let captured = captured.clone();
+            async move {
+                let streaming = request.uri().query() == Some("stream=true");
+                let is_process = request.uri().path().ends_with("/processes");
+                let bytes = to_bytes(request.into_body(), 1024 * 1024).await.unwrap();
+                captured
+                    .lock()
+                    .unwrap()
+                    .push(serde_json::from_slice(&bytes).unwrap());
+                if streaming {
+                    return "{\"exit_code\":0}\n".into_response();
+                }
+                let data = if is_process {
+                    serde_json::to_value(crate::ManagedProcess::default()).unwrap()
+                } else {
+                    json!({"result":{"stdout":"","stderr":"","exit_code":0},"exec_ms":1})
+                };
+                Json(json!({"status":"success", "data": data})).into_response()
+            }
+        }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        let client = crate::Client::builder()
+            .api_key("offline")
+            .base_url(format!("http://{address}"))
+            .without_retry()
+            .build()
+            .unwrap();
+        let plain = Instance::new(
+            client.transport.clone(),
+            Sandbox {
+                id: "sb-directory".into(),
+                ..Default::default()
+            },
+        );
+        let mut sandbox = plain.clone();
+        sandbox.workdir = Some("/workspace/repo".into());
+        let request = RunCommandRequest {
+            command: "printf".into(),
+            arguments: vec!["%s".into(), "literal ; $(value)".into()],
+            standard_input: Some("input".into()),
+            ..Default::default()
+        };
+        sandbox
+            .run_command(request.clone(), ExecOptions::default())
+            .await
+            .unwrap();
+        let body = calls.lock().unwrap().last().unwrap().clone();
+        assert_eq!(body["cmd"], "sh");
+        assert!(body.get("cwd").is_none());
+        assert_eq!(body["args"][3], "/workspace/repo");
+        assert_eq!(body["args"][6], "literal ; $(value)");
+        assert_eq!(body["stdin"], "input");
+        assert_eq!(request.command, "printf");
+        let stream = sandbox
+            .stream_command(
+                request.clone(),
+                ExecOptions {
+                    cwd: Some("/tmp".into()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        drop(stream);
+        assert_eq!(calls.lock().unwrap().last().unwrap()["args"][3], "/tmp");
+        sandbox
+            .processes()
+            .create(crate::ManagedProcessCreateRequest {
+                command: "pwd".into(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            calls.lock().unwrap().last().unwrap()["cwd"],
+            "/workspace/repo"
+        );
+        sandbox
+            .processes()
+            .create(crate::ManagedProcessCreateRequest {
+                command: "pwd".into(),
+                working_directory: Some("/tmp".into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(calls.lock().unwrap().last().unwrap()["cwd"], "/tmp");
+        assert_eq!(
+            sandbox
+                .with_access_token("offline-delegated")
+                .unwrap()
+                .workdir(),
+            sandbox.workdir()
+        );
+        plain
+            .run_command(request.clone(), ExecOptions::default())
+            .await
+            .unwrap();
+        assert_eq!(calls.lock().unwrap().last().unwrap()["cmd"], "printf");
+        for cwd in ["", "relative", "/bad\0path"] {
+            assert!(
+                sandbox
+                    .run_command(
+                        request.clone(),
+                        ExecOptions {
+                            cwd: Some(cwd.into()),
+                            ..Default::default()
+                        }
+                    )
+                    .await
+                    .is_err()
+            );
+        }
+        server.abort();
     }
 }

@@ -247,9 +247,10 @@ impl Client {
             egress_rules: created.egress_rules,
             ..Sandbox::default()
         };
-        let instance = Instance::new(self.transport.clone(), sandbox);
+        let mut instance = Instance::new(self.transport.clone(), sandbox);
         if let Some(source) = source {
             crate::git_source::initialize(&instance, source, options).await?;
+            instance.workdir = Some("/workspace/repo".into());
         }
         Ok(instance)
     }

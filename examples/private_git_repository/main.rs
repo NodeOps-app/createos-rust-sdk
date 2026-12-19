@@ -20,21 +20,39 @@ async fn main() -> createos::Result<()> {
         })
         .await?;
     println!("created: {}", sandbox.id());
-    let result = sandbox
-        .run_command(
-            RunCommandRequest {
-                command: "git".into(),
-                arguments: vec![
-                    "-C".into(),
-                    "/workspace/repo".into(),
-                    "status".into(),
-                    "--short".into(),
-                ],
-                ..Default::default()
-            },
-            ExecOptions::default(),
-        )
-        .await;
+    let result = async {
+        let location = sandbox
+            .run_command(
+                RunCommandRequest {
+                    command: "pwd".into(),
+                    ..Default::default()
+                },
+                ExecOptions {
+                    cwd: Some("/tmp".into()),
+                    ..Default::default()
+                },
+            )
+            .await?;
+        if location.result.exit_code != 0
+            || !location.result.error_message.is_empty()
+            || location.result.standard_output.trim() != "/tmp"
+        {
+            return Err(Error::InvalidArgument(
+                "working directory override failed".into(),
+            ));
+        }
+        sandbox
+            .run_command(
+                RunCommandRequest {
+                    command: "git".into(),
+                    arguments: vec!["status".into(), "--short".into()],
+                    ..Default::default()
+                },
+                ExecOptions::default(),
+            )
+            .await
+    }
+    .await;
     // Always run cleanup, including when inspection failed.
     let cleanup = sandbox.destroy().await;
     let result = result?;
