@@ -369,7 +369,7 @@ impl Instance {
         }
         let mut args = vec![
             "-c".into(),
-            r#"cd -- "$1" && shift && exec "$@""#.into(),
+            r#"cd -P -- "$1" && shift && exec "$@""#.into(),
             "createos-cwd".into(),
             cwd.into(),
             std::mem::replace(&mut request.command, "sh".into()),
@@ -877,6 +877,41 @@ mod working_directory_tests {
     };
     use serde_json::{Value, json};
     use std::sync::Mutex;
+
+    #[cfg(unix)]
+    #[test]
+    fn directory_wrapper_resolves_symlinks_before_parent_segments() {
+        let root =
+            std::env::temp_dir().join(format!("createos-physical-cwd-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("lexical")).unwrap();
+        std::fs::create_dir_all(root.join("physical/child")).unwrap();
+        std::os::unix::fs::symlink(root.join("physical/child"), root.join("lexical/link")).unwrap();
+        let client = crate::Client::builder().api_key("offline").build().unwrap();
+        let instance = Instance::new(client.transport, Sandbox::default());
+        let cwd = root.join("lexical/link/..");
+        let expected = std::fs::canonicalize(root.join("physical")).unwrap();
+        for streaming in [false, true] {
+            let mut request = RunCommandRequest {
+                command: "pwd".into(),
+                arguments: vec!["-P".into()],
+                stream: streaming,
+                ..Default::default()
+            };
+            instance
+                .command_in_directory(&mut request, cwd.to_str())
+                .unwrap();
+            let output = std::process::Command::new(&request.command)
+                .args(&request.arguments)
+                .output()
+                .unwrap();
+            assert!(output.status.success());
+            assert_eq!(
+                String::from_utf8(output.stdout).unwrap().trim(),
+                expected.to_str().unwrap()
+            );
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[tokio::test]
     async fn directory_defaults_and_overrides_preserve_command_requests() {

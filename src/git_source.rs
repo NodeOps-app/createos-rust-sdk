@@ -18,6 +18,7 @@ pub(crate) fn prepare(source: &GitSource, base: &Url) -> Result<PreparedGitSourc
         return Err(invalid("Git sources require an HTTPS CreateOS API URL"));
     }
     if (!source.kind.is_empty() && source.kind != "git")
+        || source.url.contains('\\')
         || source
             .url
             .chars()
@@ -28,6 +29,8 @@ pub(crate) fn prepare(source: &GitSource, base: &Url) -> Result<PreparedGitSourc
     let mut url = Url::parse(&source.url).map_err(|_| invalid("invalid Git source URL"))?;
     if url.scheme() != "https"
         || url.host_str().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
         || source
             .url
             .split('/')
@@ -101,8 +104,8 @@ trap 'exit 143' TERM
 cat > "$helper_dir/askpass" <<'ASKPASS'
 #!/bin/sh
 case "$1" in
-  *Username*) printf '%s\n' "$CREATEOS_GIT_USERNAME" ;;
-  *Password*) printf '%s\n' "$CREATEOS_GIT_PASSWORD" ;;
+  'Username for '*) printf '%s\n' "$CREATEOS_GIT_USERNAME" ;;
+  'Password for '*) printf '%s\n' "$CREATEOS_GIT_PASSWORD" ;;
   *) exit 1 ;;
 esac
 ASKPASS
@@ -293,6 +296,74 @@ mod tests {
         .unwrap();
         assert_eq!(public.password, "");
         assert_eq!(public.depth, 1);
+    }
+
+    #[test]
+    fn normalized_credentials_are_rejected_before_initialization() {
+        let base = Url::parse("https://api.example.test").unwrap();
+        for url in [
+            r"https:\user:offline-value@git.example.test/repo.git",
+            "https:///user:offline-value@git.example.test/repo.git",
+            "https:////user:offline-value@git.example.test/repo.git",
+        ] {
+            let error = prepare(
+                &GitSource {
+                    url: url.into(),
+                    ..Default::default()
+                },
+                &base,
+            )
+            .err()
+            .expect("credentialed URL accepted");
+            assert!(!error.to_string().contains("offline-value"));
+        }
+        let public = prepare(
+            &GitSource {
+                url: "HTTPS://git.example.test/team/repo.git".into(),
+                ..Default::default()
+            },
+            &base,
+        )
+        .unwrap();
+        let parsed = Url::parse(&public.url).unwrap();
+        assert!(parsed.username().is_empty());
+        assert!(parsed.password().is_none());
+    }
+
+    #[test]
+    fn askpass_matches_prompt_prefix_instead_of_embedded_login() {
+        let helper = CLONE_SCRIPT
+            .split("<<'ASKPASS'\n")
+            .nth(1)
+            .unwrap()
+            .split("\nASKPASS")
+            .next()
+            .unwrap();
+        for (prompt, expected) in [
+            (
+                "Username for 'https://Username.example.test':",
+                "UsernameBot\n",
+            ),
+            (
+                "Password for 'https://UsernameBot@Username.example.test':",
+                "offline-value\n",
+            ),
+        ] {
+            let output = std::process::Command::new("sh")
+                .args(["-c", helper, "askpass-test", prompt])
+                .env("CREATEOS_GIT_USERNAME", "UsernameBot")
+                .env("CREATEOS_GIT_PASSWORD", "offline-value")
+                .output()
+                .unwrap();
+            assert!(output.status.success());
+            assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
+        }
+        let unexpected = std::process::Command::new("sh")
+            .args(["-c", helper, "askpass-test", "Unexpected Username prompt"])
+            .output()
+            .unwrap();
+        assert!(!unexpected.status.success());
+        assert!(unexpected.stdout.is_empty());
     }
 
     #[derive(Clone)]
