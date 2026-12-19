@@ -9,13 +9,17 @@ async fn main() -> createos::Result<()> {
             shape: "s-1vcpu-1gb".into(),
             rootfs: Some("devbox:1".into()),
             timeout_minutes: Some(10),
-            source: Some(GitSource {
-                url: env::var("GIT_REPO_URL").unwrap_or_default(),
-                username: Some("x-access-token".into()),
-                password: Some(env::var("GIT_ACCESS_TOKEN").unwrap_or_default()),
-                depth: Some(1),
-                ..Default::default()
-            }),
+            source: Some(
+                GitSource {
+                    url: env::var("GIT_REPO_URL").unwrap_or_default(),
+                    username: Some("x-access-token".into()),
+                    password: Some(env::var("GIT_ACCESS_TOKEN").unwrap_or_default()),
+                    depth: Some(1),
+                    revision: env::var("GIT_REVISION").ok(),
+                    ..Default::default()
+                }
+                .into(),
+            ),
             ..Default::default()
         })
         .await?;

@@ -143,9 +143,9 @@ fn fail_data_message(value: &Value) -> Option<String> {
 /// Errors returned by this SDK.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    /// Git initialization failed after creation; raw credentialed output is withheld.
+    /// Source initialization failed after creation; raw credentialed output is withheld.
     #[error(
-        "Git source initialization failed for sandbox {sandbox_id}; cleanup failed: {cleanup_failed}. Check Git, CA certificates, and repository access."
+        "Source initialization failed for sandbox {sandbox_id}; cleanup failed: {cleanup_failed}. Check image prerequisites, CA certificates, and source access."
     )]
     SourceInitialization {
         /// Allocated sandbox identifier; destroy manually if cleanup failed.

@@ -47,3 +47,6 @@ processes to `/workspace/repo`. A per-command absolute working directory
 overrides this default for that call. The default belongs to the SDK handle,
 is preserved by delegated handles and forks, and is not restored when connecting
 to an existing sandbox by ID. File-transfer paths keep their existing behavior.
+
+Set optional `GIT_REVISION` to select a branch, tag, or full commit; revision
+checkouts use detached HEAD. Omit it for the ordinary shallow clone.

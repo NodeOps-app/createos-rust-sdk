@@ -215,13 +215,13 @@ impl Client {
     ) -> Result<Instance> {
         if request.source.is_some() && request.snapshot_id.is_some() {
             return Err(Error::InvalidArgument(
-                "Git source cannot be combined with snapshot_id".into(),
+                "Source cannot be combined with snapshot_id".into(),
             ));
         }
         let source = request
             .source
             .as_ref()
-            .map(|s| crate::git_source::prepare(s, self.base_url()))
+            .map(|s| crate::git_source::prepare_source(s, self.base_url()))
             .transpose()?;
         let created: CreateSandboxResponse = self
             .transport
