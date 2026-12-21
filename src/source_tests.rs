@@ -181,9 +181,14 @@ fn embedded_git_script_fetches_branch_tag_and_full_commit_detached() {
         "fixture",
     ]);
     git(&["branch", "archive-feature"]);
+    git(&["branch", "tag"]);
+    git(&["branch", "+plus"]);
     git(&["tag", "source-v1"]);
     let commit = git(&["rev-parse", "HEAD"]);
-    for (index, revision) in ["archive-feature", "source-v1", &commit].iter().enumerate() {
+    for (index, revision) in ["archive-feature", "source-v1", "tag", "+plus", &commit]
+        .iter()
+        .enumerate()
+    {
         let checkout = root.join(format!("checkout-{index}"));
         let script = CLONE_SCRIPT.replace("/workspace", checkout.to_str().unwrap());
         let mut child = Command::new("sh")
