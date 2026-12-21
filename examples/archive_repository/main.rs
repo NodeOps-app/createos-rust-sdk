@@ -18,23 +18,40 @@ async fn main() -> createos::Result<()> {
             ..Default::default()
         })
         .await?;
-    let result = sandbox
-        .run_command(
-            RunCommandRequest {
-                command: "pwd".into(),
-                ..Default::default()
-            },
-            ExecOptions::default(),
-        )
-        .await;
-    let cleanup = sandbox.destroy().await;
-    let result = result?;
-    cleanup?;
-    if result.result.exit_code != 0 || !result.result.error_message.is_empty() {
-        return Err(createos::Error::InvalidArgument(
-            "archive inspection failed".into(),
-        ));
+    println!("created: {}", sandbox.id());
+    let result = async {
+        for (cwd, expected) in [(None, "/workspace/repo"), (Some("/tmp"), "/tmp")] {
+            let output = sandbox
+                .run_command(
+                    RunCommandRequest {
+                        command: "pwd".into(),
+                        ..Default::default()
+                    },
+                    ExecOptions {
+                        cwd: cwd.map(str::to_owned),
+                        ..Default::default()
+                    },
+                )
+                .await?;
+            if output.result.exit_code != 0
+                || !output.result.error_message.is_empty()
+                || output.result.standard_output.trim() != expected
+            {
+                return Err(createos::Error::InvalidArgument(
+                    "archive directory inspection failed".into(),
+                ));
+            }
+        }
+        Ok(())
     }
+    .await;
+    // Cleanup runs even when a directory check or command request failed.
+    let cleanup = sandbox.destroy().await;
+    if cleanup.is_ok() {
+        println!("destroyed: {}", sandbox.id());
+    }
+    result?;
+    cleanup?;
     println!("Archive extracted into /workspace/repo");
     Ok(())
 }
