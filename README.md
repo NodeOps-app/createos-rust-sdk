@@ -518,7 +518,7 @@ let sandbox = client.create_sandbox(CreateSandboxRequest {
 sandbox.destroy().await?;
 ```
 
-Requires the upcoming `0.3.0` SDK release; until it is published, use the source
+Requires the upcoming `0.2.0` SDK release; until it is published, use the source
 checkout. See the [runnable example](examples/private_git_repository/README.md) for setup, credential handling, and
 cleanup. Omit credentials for public HTTPS repositories.
 
@@ -589,10 +589,11 @@ overrides this default for that call. The default belongs to the SDK handle,
 is preserved by delegated handles and forks, and is not restored when connecting
 to an existing sandbox by ID. File-transfer paths keep their existing behavior.
 
-## Archive sources and Git revisions (0.3.0)
+## Archive sources and Git revisions (0.2.0)
 
-`CreateSandboxRequest.source` now accepts `Option<SandboxSource>`. Migrate
-`Some(git_source)` to `Some(git_source.into())`; `SandboxSource::Git` and
+`CreateSandboxRequest.source` accepts `Option<SandboxSource>`. If using the
+earlier unpublished Git-only draft, change `Some(git_source)` to
+`Some(git_source.into())`; `SandboxSource::Git` and
 `SandboxSource::Archive` are also explicit constructors. Git settings add
 `revision: Some("feature/my-branch".into())` for an advertised branch, tag, or
 full 40/64-hex commit. Revision checkouts use detached HEAD; omitted revisions

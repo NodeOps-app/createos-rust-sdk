@@ -4,8 +4,9 @@ All notable changes to the CreateOS Rust SDK are recorded here.
 
 ## Unreleased
 
-- Prepare 0.3.0: add archive sources and optional Git branch/tag/commit revisions.
-  Source requests now use `SandboxSource`; wrap existing Git values with `.into()`.
+- Include in the upcoming 0.2.0 release: add archive sources and optional Git branch/tag/commit revisions.
+  Source requests use `SandboxSource`; wrap Git values from the unpublished
+  Git-only draft with `.into()`.
   Archive URLs stay on stdin and extraction enforces path, type, and size limits.
 
 ### Added
